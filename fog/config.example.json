@@ -1,0 +1,9 @@
+{
+  "name": "PC-1",
+  "server": "https://yajur.org/srishti/media",
+  "key": "PUT-THE-UPLOAD-KEY-HERE",
+  "ftpPort": 2121,
+  "ftpUser": "camera",
+  "ftpPass": "choose-a-password",
+  "folder": "incoming"
+}

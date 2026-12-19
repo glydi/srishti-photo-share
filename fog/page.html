@@ -1,0 +1,85 @@
+<!doctype html><meta charset="utf-8"><title>Srishti fog worker</title>
+<script src="/face/face-api.js"></script>
+<script>
+// Runs inside a hidden Edge window on the fog PC. It only does the picture work:
+// shrink, preview, read faces. The Node program (agent.mjs) does all the network sending.
+// KEEP IN STEP with src/index.js (canvasOf, findFaces, faceCode, facesOf, code): the face codes
+// made here must be made the same way as the ones the phone scan makes.
+const Q = 200;
+let ready = null;
+function loadFace() {
+  return ready || (ready = (async () => {
+    try { if (faceapi.tf.getBackend() !== 'webgl') { await faceapi.tf.setBackend('webgl'); } await faceapi.tf.ready(); } catch (e) { console.warn(e); }
+    await Promise.all([
+      faceapi.nets.ssdMobilenetv1.loadFromUri('/face/model'),
+      faceapi.nets.faceLandmark68Net.loadFromUri('/face/model'),
+      faceapi.nets.faceRecognitionNet.loadFromUri('/face/model'),
+    ]);
+    return faceapi.tf.getBackend();
+  })());
+}
+const code = (d) => btoa(String.fromCharCode.apply(null, Array.from(d, (v) => Math.max(0, Math.min(255, Math.round((v + 0.64) * Q))))));
+function canvasOf(src, sx, sy, sw, sh, max) {
+  const k = Math.min(1, max / Math.max(sw, sh));
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(sw * k)); c.height = Math.max(1, Math.round(sh * k));
+  c.getContext('2d').drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return c;
+}
+const findFaces = (c) => faceapi.detectAllFaces(c, new faceapi.SsdMobilenetv1Options({minConfidence: 0.3}));
+async function faceCode(cv, b) {
+  const fx = Math.max(0, Math.floor(b.x)), fy = Math.max(0, Math.floor(b.y));
+  const fw = Math.max(8, Math.min(cv.width - fx, Math.round(b.width))), fh = Math.max(8, Math.min(cv.height - fy, Math.round(b.height)));
+  const lm = await faceapi.detectFaceLandmarks(canvasOf(cv, fx, fy, fw, fh, 1e9));
+  const cut = await faceapi.extractFaces(cv, [lm.align({x: fx, y: fy, width: fw, height: fh}, {useDlibAlignment: true})]);
+  return {d: await faceapi.computeFaceDescriptor(cut[0]), lm};
+}
+const iou = (a, b) => {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  if (w <= 0 || h <= 0) return 0;
+  return w * h / (a.w * a.h + b.w * b.h - w * h);
+};
+async function facesOf(bmp) {
+  await loadFace();
+  const W = bmp.width, H = bmp.height;
+  const parts = [[0, 0, W, H, 1600]];
+  if (Math.max(W, H) > 1600) {
+    const w = Math.round(W * 0.6), h = Math.round(H * 0.6);
+    parts.push([0, 0, w, h, 1280], [W - w, 0, w, h, 1280], [0, H - h, w, h, 1280], [W - w, H - h, w, h, 1280]);
+  }
+  const boxes = [];
+  for (const p of parts) {
+    const c = canvasOf(bmp, p[0], p[1], p[2], p[3], p[4]), k = p[2] / c.width;
+    for (const d of await findFaces(c)) {
+      const b = {x: p[0] + d.box.x * k, y: p[1] + d.box.y * k, w: d.box.width * k, h: d.box.height * k};
+      if (!boxes.some((o) => iou(o, b) > 0.35)) boxes.push(b);
+    }
+  }
+  const out = [];
+  for (const b of boxes.slice(0, 60)) {
+    try {
+      const x = Math.max(0, b.x - b.w * 0.5), y = Math.max(0, b.y - b.h * 0.5);
+      const x2 = Math.min(W, b.x + b.w * 1.5), y2 = Math.min(H, b.y + b.h * 1.5);
+      const big = canvasOf(bmp, x, y, x2 - x, y2 - y, 420), k = big.width / (x2 - x);
+      out.push(code((await faceCode(big, {x: (b.x - x) * k, y: (b.y - y) * k, width: b.w * k, height: b.h * k})).d));
+    } catch (e) { console.error(e); }
+  }
+  return out;
+}
+const jpeg = (c, q) => new Promise((ok) => c.toBlob(ok, 'image/jpeg', q));
+const b64 = (blob) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(blob); });
+
+// one photo: returns the preview, the faces, the size, and a smaller copy when the file is big
+async function work(url, shrinkOver, longSide) {
+  const blob = await (await fetch(url)).blob();
+  const bmp = await createImageBitmap(blob);
+  let w = bmp.width, h = bmp.height, body = null;
+  if (blob.size > shrinkOver) {
+    const c = canvasOf(bmp, 0, 0, w, h, longSide), small = await jpeg(c, 0.88);
+    if (small && small.size < blob.size) { body = await b64(small); w = c.width; h = c.height; }
+  }
+  const thumb = await b64(await jpeg(canvasOf(bmp, 0, 0, bmp.width, bmp.height, 640), 0.8));
+  const faces = await facesOf(bmp);
+  bmp.close && bmp.close();
+  return {w, h, thumb, faces, body};
+}
+</script>

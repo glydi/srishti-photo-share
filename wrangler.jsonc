@@ -1,0 +1,14 @@
+{
+  "name": "photo-share",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "routes": [
+    { "pattern": "yajur.org/srishti/media", "zone_name": "yajur.org" },
+    { "pattern": "yajur.org/srishti/media/*", "zone_name": "yajur.org" },
+    { "pattern": "yajur.org/srishti/admin", "zone_name": "yajur.org" }
+  ],
+  "r2_buckets": [
+    { "binding": "PHOTOS", "bucket_name": "photo-share" }
+  ]
+}

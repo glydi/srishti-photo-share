@@ -1,0 +1,13 @@
+{
+  "name": "photo-share",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@vladmandic/face-api": "^1.7.15",
+    "geist": "^1.10.0",
+    "wrangler": "^4"
+  }
+}

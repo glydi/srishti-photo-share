@@ -1,0 +1,7 @@
+{
+  "name": "srishti-fog",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node agent.mjs" },
+  "dependencies": { "ftp-srv": "^4.6.3" }
+}
